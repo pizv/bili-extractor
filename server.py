@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from functools import reduce
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -228,23 +229,39 @@ def parse_bilibili(raw_input: str, page_override=None, sessdata: str = "") -> di
     except Exception:
         dash_data = {}
 
-    # 2. 获取 MP4 合并流（带声音单文件直链）
-    mp4_list = []
-    seen_mp4 = set()
-    for extra in (
-        {"fnval": 1, "platform": "html5", "high_quality": 1},
-        {"fnval": 1},
-    ):
+    # 2. 并发获取多清晰度 MP4 合并流（带声音单文件直链：1080P / 720P / 480P / 360P）
+    mp4_queries = [
+        {"fnval": 1, "qn": 80},
+        {"fnval": 1, "qn": 64, "platform": "html5", "high_quality": 1},
+        {"fnval": 1, "qn": 64},
+        {"fnval": 1, "qn": 32, "platform": "html5"},
+        {"fnval": 1, "qn": 32},
+        {"fnval": 1, "qn": 16, "platform": "html5"},
+        {"fnval": 1, "qn": 16},
+    ]
+
+    def _fetch_mp4_one(extra_params):
         try:
-            d_data = fetch_playurl(bvid, cid, extra, sessdata=sessdata)
+            return fetch_playurl(bvid, cid, extra_params, sessdata=sessdata)
+        except Exception:
+            return None
+
+    mp4_by_quality = {}
+    with ThreadPoolExecutor(max_workers=len(mp4_queries)) as pool:
+        for d_data in pool.map(_fetch_mp4_one, mp4_queries):
+            if not d_data:
+                continue
             qn = d_data.get("quality", 0)
+            durls = d_data.get("durl") or []
+            if not qn or not durls or qn in mp4_by_quality:
+                continue
             q_label = QUALITY_MAP.get(qn, f"清晰度 {qn}")
-            for idx, item in enumerate(d_data.get("durl") or []):
+            items = []
+            for idx, item in enumerate(durls):
                 u = item.get("url")
-                if not u or u in seen_mp4:
+                if not u:
                     continue
-                seen_mp4.add(u)
-                mp4_list.append({
+                items.append({
                     "quality": qn,
                     "label": q_label,
                     "size": item.get("size", 0),
@@ -253,8 +270,12 @@ def parse_bilibili(raw_input: str, page_override=None, sessdata: str = "") -> di
                     "backup_urls": item.get("backup_url") or [],
                     "part_index": idx + 1,
                 })
-        except Exception:
-            continue
+            if items:
+                mp4_by_quality[qn] = items
+
+    mp4_list = []
+    for qn in sorted(mp4_by_quality.keys(), reverse=True):
+        mp4_list.extend(mp4_by_quality[qn])
 
     # 整理 DASH 视频轨
     video_streams = []

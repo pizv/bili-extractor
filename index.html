@@ -960,7 +960,8 @@
         els.mp4List.innerHTML = `<div class="empty-state">未获取到合并 MP4 流，请切换到「纯音频流」或「高清视频轨」下载。</div>`;
       } else {
         data.mp4_streams.forEach((m, idx) => {
-          const fname = `${fileBase}_${m.quality}p${idx > 0 ? `_${idx + 1}` : ""}.mp4`;
+          const qTag = (m.label || `qn${m.quality}`).split(/\s+/)[0];
+          const fname = `${fileBase}_${qTag}${idx > 0 && data.mp4_streams.filter(x => x.quality === m.quality).length > 1 ? `_${m.part_index || idx + 1}` : ""}.mp4`;
           els.mp4List.appendChild(createStreamItem({
             title: `${m.label}（音画合一）`,
             pills: [{ text: "MP4 直出", cls: "pill-green" }],
