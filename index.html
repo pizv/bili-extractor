@@ -206,6 +206,54 @@
       background: #e5e7eb;
     }
 
+    .btn-copied {
+      background: rgba(42, 200, 100, 0.16) !important;
+      color: #15803d !important;
+      border-color: rgba(42, 200, 100, 0.35) !important;
+    }
+
+    .cmd-preview {
+      display: none;
+      margin-top: 12px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #18191c;
+      color: #e5e7eb;
+      font-family: Consolas, Menlo, Monaco, monospace;
+      font-size: 12.5px;
+      line-height: 1.5;
+      word-break: break-all;
+    }
+
+    .cmd-preview.show {
+      display: block;
+    }
+
+    .cmd-preview-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 12px;
+      color: #9ca3af;
+    }
+
+    .cmd-preview-close {
+      background: transparent;
+      border: none;
+      color: #9ca3af;
+      cursor: pointer;
+      font-size: 12px;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .cmd-preview-close:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
     .btn-blue {
       background: var(--bili-blue);
       color: #fff;
@@ -680,10 +728,18 @@
             </div>
             <div class="meta-actions">
               <a id="downloadCoverBtn" class="btn btn-secondary" href="#" target="_blank">下载封面</a>
-              <button id="copyFfmpegBtn" class="btn btn-secondary">复制最高画质 FFmpeg 合并命令</button>
+              <button id="copyFfmpegBtn" type="button" class="btn btn-secondary">复制最高画质 FFmpeg 合并命令</button>
               <a id="openBiliBtn" class="btn btn-secondary" href="#" target="_blank" rel="noreferrer">打开原视频</a>
             </div>
           </div>
+        </div>
+
+        <div id="ffmpegPreview" class="cmd-preview">
+          <div class="cmd-preview-head">
+            <span id="ffmpegPreviewTitle">FFmpeg 合并下载命令（已复制到剪贴板）</span>
+            <button id="closeFfmpegPreview" type="button" class="cmd-preview-close">收起</button>
+          </div>
+          <code id="ffmpegPreviewCode"></code>
         </div>
 
         <div id="pagesBar" class="pages-bar">
@@ -755,6 +811,10 @@
       videoDesc: document.getElementById("videoDesc"),
       downloadCoverBtn: document.getElementById("downloadCoverBtn"),
       copyFfmpegBtn: document.getElementById("copyFfmpegBtn"),
+      ffmpegPreview: document.getElementById("ffmpegPreview"),
+      ffmpegPreviewTitle: document.getElementById("ffmpegPreviewTitle"),
+      ffmpegPreviewCode: document.getElementById("ffmpegPreviewCode"),
+      closeFfmpegPreview: document.getElementById("closeFfmpegPreview"),
       openBiliBtn: document.getElementById("openBiliBtn"),
       pagesBar: document.getElementById("pagesBar"),
       pagesList: document.getElementById("pagesList"),
@@ -831,19 +891,55 @@
       return `curl -L -H "Referer: https://www.bilibili.com/" -H "User-Agent: Mozilla/5.0" "${url}" -o "${filename}"`;
     }
 
-    async function copyText(text, successMsg = "已复制到剪贴板") {
-      try {
-        await navigator.clipboard.writeText(text);
-        showToast(successMsg);
-      } catch {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-        showToast(successMsg);
+    function flashButtonCopied(btn, copiedText = "✓ 已复制") {
+      if (!btn) return;
+      if (!btn.dataset.origText) {
+        btn.dataset.origText = btn.textContent;
       }
+      btn.textContent = copiedText;
+      btn.classList.add("btn-copied");
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        btn.textContent = btn.dataset.origText;
+        btn.classList.remove("btn-copied");
+      }, 2000);
+    }
+
+    async function copyText(text, successMsg = "已复制到剪贴板", triggerBtn = null) {
+      let ok = false;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        }
+      } catch {}
+
+      if (!ok) {
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          ta.style.top = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          ta.setSelectionRange(0, text.length);
+          ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+        } catch {
+          ok = false;
+        }
+      }
+
+      if (ok) {
+        showToast(successMsg);
+        flashButtonCopied(triggerBtn);
+      } else {
+        showToast("浏览器限制了自动复制，请从下方命令框手动复制");
+      }
+      return ok;
     }
 
     async function checkHealth() {
@@ -895,14 +991,16 @@
       dlBtn.textContent = "直接下载";
 
       const copyUrlBtn = document.createElement("button");
+      copyUrlBtn.type = "button";
       copyUrlBtn.className = "btn btn-secondary";
       copyUrlBtn.textContent = "复制直链";
-      copyUrlBtn.onclick = () => copyText(url, "下载直链已复制");
+      copyUrlBtn.onclick = () => copyText(url, "下载直链已复制", copyUrlBtn);
 
       const copyCurlBtn = document.createElement("button");
+      copyCurlBtn.type = "button";
       copyCurlBtn.className = "btn btn-secondary";
       copyCurlBtn.textContent = "复制 curl";
-      copyCurlBtn.onclick = () => copyText(buildCurlCmd(url, filename), "curl 下载命令已复制");
+      copyCurlBtn.onclick = () => copyText(buildCurlCmd(url, filename), "curl 下载命令已复制", copyCurlBtn);
 
       actions.appendChild(dlBtn);
       actions.appendChild(copyUrlBtn);
@@ -919,6 +1017,7 @@
       const fileBase = safeFileBase(data.title, data.bvid, data.pages.length > 1 ? data.current_page : 0);
 
       els.resultSection.style.display = "block";
+      els.ffmpegPreview.classList.remove("show");
       els.coverImg.src = data.pic ? `${base}/api/image?url=${encodeURIComponent(data.pic)}` : "";
       els.durationTag.textContent = formatDuration(data.duration);
       els.videoTitle.textContent = data.title || data.bvid;
@@ -1093,17 +1192,35 @@
       checkHealth();
     });
 
-    els.copyFfmpegBtn.addEventListener("click", () => {
-      if (!currentData) return;
-      const v = currentData.video_streams[0];
-      const a = currentData.audio_streams[0];
-      if (!v || !a) {
-        showToast("当前视频没有可用的 DASH 音视频轨");
+    els.copyFfmpegBtn.addEventListener("click", async () => {
+      if (!currentData) {
+        showToast("请先提取一个视频");
         return;
       }
+      const v = (currentData.video_streams || [])[0];
+      const a = (currentData.audio_streams || [])[0];
+      const m = (currentData.mp4_streams || [])[0];
       const outName = `${safeFileBase(currentData.title, currentData.bvid, currentData.current_page)}_merged.mp4`;
-      const cmd = `ffmpeg -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${v.url}" -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${a.url}" -c copy "${outName}"`;
-      copyText(cmd, "FFmpeg 合并下载命令已复制");
+      let cmd = "";
+      if (v && a) {
+        cmd = `ffmpeg -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${v.url}" -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${a.url}" -c copy "${outName}"`;
+      } else if (m) {
+        cmd = `ffmpeg -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${m.url}" -c copy "${outName}"`;
+      } else {
+        showToast("当前视频没有可用的音视频流");
+        return;
+      }
+
+      const copied = await copyText(cmd, "FFmpeg 合并下载命令已复制", els.copyFfmpegBtn);
+      els.ffmpegPreviewTitle.textContent = copied
+        ? "FFmpeg 合并下载命令（已复制到剪贴板，可直接粘贴到终端运行）"
+        : "FFmpeg 合并下载命令（请手动全选复制）";
+      els.ffmpegPreviewCode.textContent = cmd;
+      els.ffmpegPreview.classList.add("show");
+    });
+
+    els.closeFfmpegPreview.addEventListener("click", () => {
+      els.ffmpegPreview.classList.remove("show");
     });
 
     // Tab 切换
