@@ -887,6 +887,15 @@
       return `${base}/api/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}`;
     }
 
+    function buildMergeDownloadUrl(videoUrl, audioUrl, filename) {
+      const base = getApiBase();
+      return `${base}/api/merge?video_url=${encodeURIComponent(videoUrl)}&audio_url=${encodeURIComponent(audioUrl)}&filename=${encodeURIComponent(filename)}`;
+    }
+
+    function buildFfmpegCmd(videoUrl, audioUrl, filename) {
+      return `ffmpeg -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${videoUrl}" -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${audioUrl}" -c copy "${filename}"`;
+    }
+
     function buildCurlCmd(url, filename) {
       return `curl -L -H "Referer: https://www.bilibili.com/" -H "User-Agent: Mozilla/5.0" "${url}" -o "${filename}"`;
     }
@@ -1052,18 +1061,105 @@
         els.pagesBar.classList.remove("show");
       }
 
-      // 1. MP4 合并流
+      // 1. 音画合一 MP4（优先提供各清晰度本地 FFmpeg 无损自动合并 + 官方原生直出 MP4）
       els.mp4List.innerHTML = "";
-      els.countMp4.textContent = String(data.mp4_streams.length);
-      if (data.mp4_streams.length === 0) {
-        els.mp4List.innerHTML = `<div class="empty-state">未获取到合并 MP4 流，请切换到「纯音频流」或「高清视频轨」下载。</div>`;
+      const bestAudioForMp4 = (data.audio_streams || []).find((a) => (a.ext || "m4a") === "m4a") || (data.audio_streams || [])[0];
+
+      // 按清晰度分组 DASH 视频轨，每个清晰度优先选兼容性最好的 AVC/H.264，其次 HEVC，再 AV1
+      const mergedCandidates = [];
+      if (bestAudioForMp4 && (data.video_streams || []).length > 0) {
+        const byQuality = new Map();
+        data.video_streams.forEach((v) => {
+          if (!byQuality.has(v.id)) byQuality.set(v.id, []);
+          byQuality.get(v.id).push(v);
+        });
+        const codecPriority = (v) => {
+          const c = (v.codecs || "").toLowerCase();
+          if (c.startsWith("avc")) return 0;
+          if (c.startsWith("hev") || c.startsWith("hvc")) return 1;
+          return 2;
+        };
+        for (const [qid, list] of byQuality.entries()) {
+          list.sort((a, b) => codecPriority(a) - codecPriority(b) || (b.bandwidth || 0) - (a.bandwidth || 0));
+          mergedCandidates.push(list[0]);
+        }
+        mergedCandidates.sort((a, b) => b.id - a.id);
+      }
+
+      const totalMp4Count = mergedCandidates.length + (data.mp4_streams || []).length;
+      els.countMp4.textContent = String(totalMp4Count);
+
+      if (totalMp4Count === 0) {
+        els.mp4List.innerHTML = `<div class="empty-state">未获取到可用的 MP4 或 DASH 音视频流。</div>`;
       } else {
-        data.mp4_streams.forEach((m, idx) => {
+        mergedCandidates.forEach((v) => {
+          const qTag = (v.label || `qn${v.id}`).split(/\s+/)[0];
+          const fname = `${fileBase}_${qTag}.mp4`;
+          const item = document.createElement("div");
+          item.className = "stream-item";
+
+          const main = document.createElement("div");
+          main.className = "stream-main";
+
+          const titleEl = document.createElement("div");
+          titleEl.className = "stream-title";
+          titleEl.textContent = `${v.label}（音画合一）`;
+
+          [
+            { text: "自动合并 MP4", cls: "pill-green" },
+            { text: v.codec_label, cls: "pill-blue" },
+            { text: v.width && v.height ? `${v.width}×${v.height}` : "", cls: "pill-pink" },
+          ].forEach(({ text, cls }) => {
+            if (!text) return;
+            const span = document.createElement("span");
+            span.className = `pill ${cls}`;
+            span.textContent = text;
+            titleEl.appendChild(span);
+          });
+
+          const subEl = document.createElement("div");
+          subEl.className = "stream-sub";
+          subEl.textContent = [
+            `视频轨 ${formatBitrate(v.bandwidth)}`,
+            `+ ${bestAudioForMp4.label}`,
+            v.fps ? `${v.fps} fps` : "",
+            data.ffmpeg_available ? "本地 FFmpeg 无损合并" : "需安装 ffmpeg 后使用一键合并",
+          ].filter(Boolean).join(" · ");
+
+          main.appendChild(titleEl);
+          main.appendChild(subEl);
+
+          const actions = document.createElement("div");
+          actions.className = "stream-actions";
+
+          const mergeBtn = document.createElement("a");
+          mergeBtn.className = "btn btn-blue";
+          mergeBtn.href = buildMergeDownloadUrl(v.url, bestAudioForMp4.url, fname);
+          mergeBtn.textContent = "一键合并下载";
+          mergeBtn.onclick = () => {
+            showToast(`正在后台无损合并 ${qTag} 音视频，请稍候片刻，浏览器将自动开始下载…`);
+          };
+
+          const copyCmdBtn = document.createElement("button");
+          copyCmdBtn.type = "button";
+          copyCmdBtn.className = "btn btn-secondary";
+          copyCmdBtn.textContent = "复制 FFmpeg";
+          copyCmdBtn.onclick = () => copyText(buildFfmpegCmd(v.url, bestAudioForMp4.url, fname), `${qTag} FFmpeg 合并命令已复制`, copyCmdBtn);
+
+          actions.appendChild(mergeBtn);
+          actions.appendChild(copyCmdBtn);
+
+          item.appendChild(main);
+          item.appendChild(actions);
+          els.mp4List.appendChild(item);
+        });
+
+        (data.mp4_streams || []).forEach((m, idx) => {
           const qTag = (m.label || `qn${m.quality}`).split(/\s+/)[0];
-          const fname = `${fileBase}_${qTag}${idx > 0 && data.mp4_streams.filter(x => x.quality === m.quality).length > 1 ? `_${m.part_index || idx + 1}` : ""}.mp4`;
+          const fname = `${fileBase}_${qTag}_native${idx > 0 && data.mp4_streams.filter(x => x.quality === m.quality).length > 1 ? `_${m.part_index || idx + 1}` : ""}.mp4`;
           els.mp4List.appendChild(createStreamItem({
-            title: `${m.label}（音画合一）`,
-            pills: [{ text: "MP4 直出", cls: "pill-green" }],
+            title: `${m.label}（官方原生直出）`,
+            pills: [{ text: "免合并直链", cls: "pill-blue" }],
             sub: [formatSize(m.size), m.length ? `时长 ${formatDuration(m.length / 1000)}` : ""].filter(Boolean).join(" · ") || "单文件 MP4 流",
             url: m.url,
             filename: fname,

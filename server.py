@@ -10,7 +10,10 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -70,6 +73,52 @@ CODEC_MAP = {
 
 # 缓存 WBI 密钥（10 分钟）
 _wbi_cache = {"img_key": "", "sub_key": "", "ts": 0.0}
+_ffmpeg_path_cache = None
+
+
+def find_ffmpeg() -> str:
+    """自动检测本机可用的 ffmpeg 可执行文件（系统 PATH / 本地 bin / imageio-ffmpeg）"""
+    global _ffmpeg_path_cache
+    if _ffmpeg_path_cache is not None and (_ffmpeg_path_cache == "" or os.path.exists(_ffmpeg_path_cache)):
+        if _ffmpeg_path_cache:
+            return _ffmpeg_path_cache
+
+    candidates = [
+        shutil.which("ffmpeg"),
+        os.path.join(BASE_DIR, "bin", "ffmpeg.exe"),
+        os.path.join(BASE_DIR, "bin", "ffmpeg"),
+    ]
+    for path in candidates:
+        if path and os.path.exists(path):
+            _ffmpeg_path_cache = path
+            return path
+
+    try:
+        import imageio_ffmpeg  # type: ignore
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and os.path.exists(exe):
+            _ffmpeg_path_cache = exe
+            return exe
+    except Exception:
+        pass
+
+    _ffmpeg_path_cache = ""
+    return ""
+
+
+def download_to_file(url: str, dest_path: str, timeout: int = 60):
+    """带 B 站 Referer 与 UA 下载远程流到本地临时文件"""
+    headers = {
+        "User-Agent": DEFAULT_UA,
+        "Referer": "https://www.bilibili.com/",
+    }
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp, open(dest_path, "wb") as f:
+        while True:
+            chunk = resp.read(131072)
+            if not chunk:
+                break
+            f.write(chunk)
 
 
 def build_headers(sessdata: str = "", referer: str = "https://www.bilibili.com/") -> dict:
@@ -383,6 +432,7 @@ def parse_bilibili(raw_input: str, page_override=None, sessdata: str = "") -> di
         "mp4_streams": mp4_list,
         "video_streams": video_streams,
         "audio_streams": audio_streams,
+        "ffmpeg_available": bool(find_ffmpeg()),
     }
 
 
@@ -460,7 +510,11 @@ class BiliProxyHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/health":
-            self._send_json(200, {"ok": True, "service": "bili-extractor"})
+            self._send_json(200, {
+                "ok": True,
+                "service": "bili-extractor",
+                "ffmpeg_available": bool(find_ffmpeg()),
+            })
             return
 
         if path == "/api/parse":
@@ -486,6 +540,18 @@ class BiliProxyHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"ok": False, "error": "仅允许代理下载 B 站官方媒体链接"})
                 return
             self._stream_remote(target_url, download_filename=filename)
+            return
+
+        if path == "/api/merge":
+            video_url = (qs.get("video_url") or [""])[0]
+            audio_url = (qs.get("audio_url") or [""])[0]
+            filename = sanitize_filename((qs.get("filename") or ["bilibili_merged.mp4"])[0])
+            if not filename.lower().endswith(".mp4"):
+                filename += ".mp4"
+            if not is_allowed_bili_url(video_url) or not is_allowed_bili_url(audio_url):
+                self._send_json(400, {"ok": False, "error": "仅允许合并 B 站官方音视频链接"})
+                return
+            self._merge_and_stream(video_url, audio_url, filename)
             return
 
         self._send_json(404, {"ok": False, "error": "接口不存在"})
@@ -566,6 +632,68 @@ class BiliProxyHandler(BaseHTTPRequestHandler):
             pass
         except Exception as e:
             self._send_json(502, {"ok": False, "error": f"流式代理失败：{e}"})
+
+    def _merge_and_stream(self, video_url: str, audio_url: str, filename: str):
+        ffmpeg_exe = find_ffmpeg()
+        if not ffmpeg_exe:
+            self._send_json(500, {
+                "ok": False,
+                "error": "本机未检测到 ffmpeg，请先运行 pip install imageio-ffmpeg 或 winget install Gyan.FFmpeg 后重启服务",
+            })
+            return
+
+        tmpdir = tempfile.mkdtemp(prefix="bili_merge_")
+        try:
+            video_path = os.path.join(tmpdir, "video.m4s")
+            audio_path = os.path.join(tmpdir, "audio.m4s")
+            out_path = os.path.join(tmpdir, "merged.mp4")
+
+            # 并发下载视频轨和音频轨到临时目录
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                f_v = pool.submit(download_to_file, video_url, video_path, 180)
+                f_a = pool.submit(download_to_file, audio_url, audio_path, 180)
+                f_v.result()
+                f_a.result()
+
+            cmd = [
+                ffmpeg_exe,
+                "-y",
+                "-i", video_path,
+                "-i", audio_path,
+                "-c", "copy",
+                "-movflags", "+faststart",
+                out_path,
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            if proc.returncode != 0 or not os.path.exists(out_path):
+                err_tail = (proc.stderr or "").strip()[-400:]
+                self._send_json(500, {"ok": False, "error": f"FFmpeg 合并失败：{err_tail}"})
+                return
+
+            file_size = os.path.getsize(out_path)
+            self.send_response(200)
+            self._send_cors_headers()
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header("Content-Length", str(file_size))
+            encoded_name = urllib.parse.quote(filename)
+            self.send_header(
+                "Content-Disposition",
+                f"attachment; filename=\"bilibili_merged.mp4\"; filename*=UTF-8''{encoded_name}",
+            )
+            self.end_headers()
+
+            with open(out_path, "rb") as f:
+                while True:
+                    chunk = f.read(131072)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except Exception as e:
+            self._send_json(500, {"ok": False, "error": f"音视频合并下载失败：{e}"})
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 def main():
