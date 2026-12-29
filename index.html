@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>B站音视频下载链接提取器</title>
+  <style>
+    :root {
+      --bili-pink: #fb7299;
+      --bili-pink-hover: #ff5c8a;
+      --bili-blue: #00aeec;
+      --bili-blue-hover: #009bd4;
+      --bg: #f6f7f9;
+      --card: #ffffff;
+      --text: #18191c;
+      --text-secondary: #61666d;
+      --border: #e3e5e7;
+      --soft-bg: #f1f2f3;
+      --success: #2ac864;
+      --warn: #ff9900;
+      --danger: #f56c6c;
+      --radius: 14px;
+      --shadow: 0 8px 28px rgba(24, 25, 28, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: linear-gradient(180deg, #fff5f8 0%, var(--bg) 260px);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 32px 16px 64px;
+      line-height: 1.55;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    /* 顶部标题区 */
+    .header {
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(251, 114, 153, 0.12);
+      color: var(--bili-pink);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+
+    .header h1 {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 8px;
+    }
+
+    .header p {
+      color: var(--text-secondary);
+      font-size: 14px;
+    }
+
+    /* 通用卡片 */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 22px;
+      margin-bottom: 20px;
+    }
+
+    /* 服务状态提示条 */
+    .status-banner {
+      display: none;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      margin-bottom: 18px;
+      background: #fff8eb;
+      border: 1px solid #ffe0a3;
+      color: #8a5300;
+    }
+
+    .status-banner.show {
+      display: flex;
+    }
+
+    .status-banner code {
+      background: rgba(0, 0, 0, 0.06);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: Consolas, Menlo, monospace;
+    }
+
+    /* 输入区域 */
+    .input-row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .input-wrap {
+      flex: 1;
+      min-width: 240px;
+      position: relative;
+    }
+
+    .main-input {
+      width: 100%;
+      height: 46px;
+      padding: 0 40px 0 14px;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      font-size: 15px;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .main-input:focus {
+      border-color: var(--bili-pink);
+      box-shadow: 0 0 0 3px rgba(251, 114, 153, 0.16);
+    }
+
+    .clear-btn {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: #9499a0;
+      font-size: 18px;
+      cursor: pointer;
+      display: none;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+    }
+
+    .clear-btn:hover {
+      background: var(--soft-bg);
+      color: var(--text);
+    }
+
+    .btn {
+      height: 46px;
+      padding: 0 22px;
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.18s;
+      white-space: nowrap;
+    }
+
+    .btn-primary {
+      background: var(--bili-pink);
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--bili-pink-hover);
+      transform: translateY(-1px);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: var(--soft-bg);
+      color: var(--text);
+      height: 34px;
+      padding: 0 12px;
+      font-size: 13px;
+      font-weight: 500;
+      border-radius: 8px;
+    }
+
+    .btn-secondary:hover {
+      background: #e5e7eb;
+    }
+
+    .btn-blue {
+      background: var(--bili-blue);
+      color: #fff;
+      height: 34px;
+      padding: 0 14px;
+      font-size: 13px;
+      font-weight: 500;
+      border-radius: 8px;
+      text-decoration: none;
+    }
+
+    .btn-blue:hover {
+      background: var(--bili-blue-hover);
+    }
+
+    .quick-tips {
+      margin-top: 10px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .advanced-toggle {
+      color: var(--bili-blue);
+      cursor: pointer;
+      user-select: none;
+      font-weight: 500;
+    }
+
+    .advanced-panel {
+      display: none;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--border);
+      gap: 12px;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .advanced-panel.open {
+      display: grid;
+    }
+
+    @media (max-width: 680px) {
+      .advanced-panel.open {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      margin-bottom: 5px;
+      color: var(--text-secondary);
+    }
+
+    .field input {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .field input:focus {
+      border-color: var(--bili-blue);
+    }
+
+    .field small {
+      display: block;
+      margin-top: 4px;
+      font-size: 11.5px;
+      color: #9499a0;
+    }
+
+    /* 错误提示 */
+    .error-box {
+      display: none;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: #fef0f0;
+      border: 1px solid #fbc4c4;
+      color: #c43d3d;
+      font-size: 13.5px;
+      margin-top: 14px;
+    }
+
+    .error-box.show {
+      display: block;
+    }
+
+    /* 结果区 */
+    #resultSection {
+      display: none;
+    }
+
+    .video-meta {
+      display: flex;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .cover-wrap {
+      width: 240px;
+      flex-shrink: 0;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #eef0f3;
+      position: relative;
+      aspect-ratio: 16 / 10;
+    }
+
+    .cover-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .duration-tag {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      background: rgba(0, 0, 0, 0.72);
+      color: #fff;
+      font-size: 12px;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+
+    .meta-info {
+      flex: 1;
+      min-width: 240px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .video-title {
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1.4;
+    }
+
+    .meta-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .meta-tag {
+      background: var(--soft-bg);
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+
+    .video-desc {
+      font-size: 13px;
+      color: var(--text-secondary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .meta-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* 分 P 选择 */
+    .pages-bar {
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: none;
+    }
+
+    .pages-bar.show {
+      display: block;
+    }
+
+    .pages-bar-title {
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: var(--text-secondary);
+    }
+
+    .pages-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      max-height: 120px;
+      overflow-y: auto;
+    }
+
+    .page-chip {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .page-chip:hover {
+      border-color: var(--bili-pink);
+      color: var(--bili-pink);
+    }
+
+    .page-chip.active {
+      background: var(--bili-pink);
+      border-color: var(--bili-pink);
+      color: #fff;
+    }
+
+    /* 标签页 */
+    .tabs {
+      display: flex;
+      gap: 8px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      padding: 10px 16px;
+      border: none;
+      background: transparent;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      border-bottom: 2.5px solid transparent;
+      margin-bottom: -1px;
+      transition: all 0.15s;
+    }
+
+    .tab-btn.active {
+      color: var(--bili-pink);
+      border-bottom-color: var(--bili-pink);
+    }
+
+    .tab-count {
+      font-size: 12px;
+      background: var(--soft-bg);
+      color: var(--text-secondary);
+      padding: 1px 7px;
+      border-radius: 999px;
+      margin-left: 5px;
+    }
+
+    .tab-btn.active .tab-count {
+      background: rgba(251, 114, 153, 0.14);
+      color: var(--bili-pink);
+    }
+
+    .tab-pane {
+      display: none;
+    }
+
+    .tab-pane.active {
+      display: block;
+    }
+
+    /* 流列表 */
+    .stream-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .stream-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      transition: border-color 0.15s;
+    }
+
+    .stream-item:hover {
+      border-color: #cfd3d9;
+    }
+
+    .stream-main {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 200px;
+      flex: 1;
+    }
+
+    .stream-title {
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 5px;
+      font-weight: 600;
+    }
+
+    .pill-pink {
+      background: rgba(251, 114, 153, 0.12);
+      color: var(--bili-pink);
+    }
+
+    .pill-blue {
+      background: rgba(0, 174, 236, 0.12);
+      color: var(--bili-blue);
+    }
+
+    .pill-green {
+      background: rgba(42, 200, 100, 0.14);
+      color: #169c49;
+    }
+
+    .stream-sub {
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+
+    .stream-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 28px 16px;
+      color: var(--text-secondary);
+      font-size: 13.5px;
+      background: var(--soft-bg);
+      border-radius: 10px;
+    }
+
+    .hint-note {
+      margin-top: 14px;
+      padding: 11px 14px;
+      border-radius: 9px;
+      background: #f4f9ff;
+      border: 1px solid #d4ebff;
+      color: #215a88;
+      font-size: 12.5px;
+    }
+
+    /* Toast 提示 */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 28px;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(24, 25, 28, 0.9);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s;
+      z-index: 999;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .spinner {
+      width: 16px;
+      height: 16px;
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="badge">Bilibili Media Extractor</div>
+      <h1>B站音视频下载链接提取器</h1>
+      <p>输入 BV 号、av 号、完整链接或 b23.tv 短链，快速提取视频流、纯音频流与直链下载</p>
+    </header>
+
+    <div id="serverBanner" class="status-banner">
+      <span>⚠️</span>
+      <div>
+        检测到本地代理服务暂未连接（当前接口：<code id="apiBaseDisplay"></code>）。由于 B 站接口存在跨域与 Referer 防盗链限制，请先双击目录中的 <code>start.bat</code> 或在终端运行 <code>python server.py</code>，然后访问 <code>http://127.0.0.1:8787</code>。
+      </div>
+    </div>
+
+    <section class="card">
+      <div class="input-row">
+        <div class="input-wrap">
+          <input
+            id="biliInput"
+            class="main-input"
+            type="text"
+            placeholder="粘贴 BV 号（如 BV1xx411c7mD）、B站链接或 App 分享文本..."
+            autocomplete="off"
+          />
+          <button id="clearBtn" class="clear-btn" title="清空">×</button>
+        </div>
+        <button id="parseBtn" class="btn btn-primary">提取链接</button>
+      </div>
+
+      <div class="quick-tips">
+        <span>支持格式：BV号 / av号 / bilibili.com 链接 / b23.tv 短链 / 分P链接</span>
+        <span id="advancedToggle" class="advanced-toggle">高级选项（画质 Cookie / 接口地址）▾</span>
+      </div>
+
+      <div id="advancedPanel" class="advanced-panel">
+        <div class="field">
+          <label for="sessdataInput">SESSDATA（可选，用于解锁 1080P+ / 4K 画质）</label>
+          <input id="sessdataInput" type="password" placeholder="粘贴浏览器中 B 站的 SESSDATA Cookie 值" />
+          <small>仅保存在当前浏览器本地，仅用于向本地代理转发请求</small>
+        </div>
+        <div class="field">
+          <label for="apiBaseInput">本地代理服务地址</label>
+          <input id="apiBaseInput" type="text" placeholder="留空表示同源，或填 http://127.0.0.1:8787" />
+          <small>直接双击 HTML 打开时默认连接 http://127.0.0.1:8787</small>
+        </div>
+      </div>
+
+      <div id="errorBox" class="error-box"></div>
+    </section>
+
+    <section id="resultSection">
+      <!-- 视频基础信息 -->
+      <div class="card">
+        <div class="video-meta">
+          <div class="cover-wrap">
+            <img id="coverImg" src="" alt="视频封面" />
+            <span id="durationTag" class="duration-tag">00:00</span>
+          </div>
+          <div class="meta-info">
+            <div>
+              <div id="videoTitle" class="video-title"></div>
+              <div id="metaTags" class="meta-tags" style="margin-top: 8px;"></div>
+              <div id="videoDesc" class="video-desc" style="margin-top: 8px;"></div>
+            </div>
+            <div class="meta-actions">
+              <a id="downloadCoverBtn" class="btn btn-secondary" href="#" target="_blank">下载封面</a>
+              <button id="copyFfmpegBtn" class="btn btn-secondary">复制最高画质 FFmpeg 合并命令</button>
+              <a id="openBiliBtn" class="btn btn-secondary" href="#" target="_blank" rel="noreferrer">打开原视频</a>
+            </div>
+          </div>
+        </div>
+
+        <div id="pagesBar" class="pages-bar">
+          <div class="pages-bar-title">分 P 列表（点击切换提取）</div>
+          <div id="pagesList" class="pages-list"></div>
+        </div>
+      </div>
+
+      <!-- 下载流列表 -->
+      <div class="card">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="mp4">
+            音画合一 MP4 <span id="countMp4" class="tab-count">0</span>
+          </button>
+          <button class="tab-btn" data-tab="audio">
+            纯音频流 <span id="countAudio" class="tab-count">0</span>
+          </button>
+          <button class="tab-btn" data-tab="video">
+            高清视频轨 (DASH) <span id="countVideo" class="tab-count">0</span>
+          </button>
+        </div>
+
+        <div id="tab-mp4" class="tab-pane active">
+          <div id="mp4List" class="stream-list"></div>
+          <div class="hint-note">
+            提示：音画合一 MP4 直接下载即可播放。如需 1080P/4K 更高清版本，可切换到「高清视频轨」和「纯音频流」分别下载，或点击上方按钮复制 FFmpeg 合并命令。
+          </div>
+        </div>
+
+        <div id="tab-audio" class="tab-pane">
+          <div id="audioList" class="stream-list"></div>
+          <div class="hint-note">
+            提示：纯音频流默认保存为 <code>.m4a</code>（Hi-Res 为 <code>.flac</code>），可直接用常见播放器打开。
+          </div>
+        </div>
+
+        <div id="tab-video" class="tab-pane">
+          <div id="videoList" class="stream-list"></div>
+          <div class="hint-note">
+            提示：B 站 DASH 高清视频轨不含声音（音画分离）。若直接复制直链到外部下载工具，请携带请求头 <code>Referer: https://www.bilibili.com/</code>，或直接点击「复制 curl 命令」。
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const DEFAULT_LOCAL_API = "http://127.0.0.1:8787";
+    const isFileProtocol = window.location.protocol === "file:";
+
+    const els = {
+      input: document.getElementById("biliInput"),
+      clearBtn: document.getElementById("clearBtn"),
+      parseBtn: document.getElementById("parseBtn"),
+      advancedToggle: document.getElementById("advancedToggle"),
+      advancedPanel: document.getElementById("advancedPanel"),
+      sessdataInput: document.getElementById("sessdataInput"),
+      apiBaseInput: document.getElementById("apiBaseInput"),
+      serverBanner: document.getElementById("serverBanner"),
+      apiBaseDisplay: document.getElementById("apiBaseDisplay"),
+      errorBox: document.getElementById("errorBox"),
+      resultSection: document.getElementById("resultSection"),
+      coverImg: document.getElementById("coverImg"),
+      durationTag: document.getElementById("durationTag"),
+      videoTitle: document.getElementById("videoTitle"),
+      metaTags: document.getElementById("metaTags"),
+      videoDesc: document.getElementById("videoDesc"),
+      downloadCoverBtn: document.getElementById("downloadCoverBtn"),
+      copyFfmpegBtn: document.getElementById("copyFfmpegBtn"),
+      openBiliBtn: document.getElementById("openBiliBtn"),
+      pagesBar: document.getElementById("pagesBar"),
+      pagesList: document.getElementById("pagesList"),
+      mp4List: document.getElementById("mp4List"),
+      audioList: document.getElementById("audioList"),
+      videoList: document.getElementById("videoList"),
+      countMp4: document.getElementById("countMp4"),
+      countAudio: document.getElementById("countAudio"),
+      countVideo: document.getElementById("countVideo"),
+      toast: document.getElementById("toast"),
+    };
+
+    let currentData = null;
+
+    // 读取本地保存的设置
+    els.sessdataInput.value = localStorage.getItem("bili_sessdata") || "";
+    els.apiBaseInput.value = localStorage.getItem("bili_api_base") || (isFileProtocol ? DEFAULT_LOCAL_API : "");
+
+    function getApiBase() {
+      const val = els.apiBaseInput.value.trim().replace(/\/+$/, "");
+      if (val) return val;
+      return isFileProtocol ? DEFAULT_LOCAL_API : "";
+    }
+
+    function showToast(msg) {
+      els.toast.textContent = msg;
+      els.toast.classList.add("show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => els.toast.classList.remove("show"), 2200);
+    }
+
+    function showError(msg) {
+      if (!msg) {
+        els.errorBox.classList.remove("show");
+        els.errorBox.textContent = "";
+        return;
+      }
+      els.errorBox.textContent = msg;
+      els.errorBox.classList.add("show");
+    }
+
+    function formatDuration(sec) {
+      const total = Math.max(0, Math.floor(sec || 0));
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+    }
+
+    function formatSize(bytes) {
+      if (!bytes) return "";
+      const mb = bytes / (1024 * 1024);
+      return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
+    }
+
+    function formatBitrate(bps) {
+      if (!bps) return "";
+      const kbps = Math.round(bps / 1000);
+      return kbps >= 1000 ? `${(kbps / 1000).toFixed(2)} Mbps` : `${kbps} kbps`;
+    }
+
+    function safeFileBase(title, bvid, page) {
+      const clean = (title || bvid || "bilibili").replace(/[\\/:*?"<>|\r\n]+/g, "_").slice(0, 60);
+      return page && page > 1 ? `${clean}_P${page}` : clean;
+    }
+
+    function buildProxyDownloadUrl(url, filename) {
+      const base = getApiBase();
+      return `${base}/api/download?url=${encodeURIComponent(url)}&filename=${encodeURIComponent(filename)}`;
+    }
+
+    function buildCurlCmd(url, filename) {
+      return `curl -L -H "Referer: https://www.bilibili.com/" -H "User-Agent: Mozilla/5.0" "${url}" -o "${filename}"`;
+    }
+
+    async function copyText(text, successMsg = "已复制到剪贴板") {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(successMsg);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        showToast(successMsg);
+      }
+    }
+
+    async function checkHealth() {
+      const base = getApiBase();
+      els.apiBaseDisplay.textContent = base || window.location.origin;
+      try {
+        const resp = await fetch(`${base}/api/health`, { method: "GET" });
+        if (resp.ok) {
+          els.serverBanner.classList.remove("show");
+          return true;
+        }
+      } catch {}
+      els.serverBanner.classList.add("show");
+      return false;
+    }
+
+    function createStreamItem({ title, pills = [], sub = "", url, filename }) {
+      const item = document.createElement("div");
+      item.className = "stream-item";
+
+      const main = document.createElement("div");
+      main.className = "stream-main";
+
+      const titleEl = document.createElement("div");
+      titleEl.className = "stream-title";
+      titleEl.textContent = title;
+
+      pills.forEach(({ text, cls }) => {
+        if (!text) return;
+        const span = document.createElement("span");
+        span.className = `pill ${cls}`;
+        span.textContent = text;
+        titleEl.appendChild(span);
+      });
+
+      const subEl = document.createElement("div");
+      subEl.className = "stream-sub";
+      subEl.textContent = sub;
+
+      main.appendChild(titleEl);
+      main.appendChild(subEl);
+
+      const actions = document.createElement("div");
+      actions.className = "stream-actions";
+
+      const dlBtn = document.createElement("a");
+      dlBtn.className = "btn btn-blue";
+      dlBtn.href = buildProxyDownloadUrl(url, filename);
+      dlBtn.textContent = "直接下载";
+
+      const copyUrlBtn = document.createElement("button");
+      copyUrlBtn.className = "btn btn-secondary";
+      copyUrlBtn.textContent = "复制直链";
+      copyUrlBtn.onclick = () => copyText(url, "下载直链已复制");
+
+      const copyCurlBtn = document.createElement("button");
+      copyCurlBtn.className = "btn btn-secondary";
+      copyCurlBtn.textContent = "复制 curl";
+      copyCurlBtn.onclick = () => copyText(buildCurlCmd(url, filename), "curl 下载命令已复制");
+
+      actions.appendChild(dlBtn);
+      actions.appendChild(copyUrlBtn);
+      actions.appendChild(copyCurlBtn);
+
+      item.appendChild(main);
+      item.appendChild(actions);
+      return item;
+    }
+
+    function renderResult(data) {
+      currentData = data;
+      const base = getApiBase();
+      const fileBase = safeFileBase(data.title, data.bvid, data.pages.length > 1 ? data.current_page : 0);
+
+      els.resultSection.style.display = "block";
+      els.coverImg.src = data.pic ? `${base}/api/image?url=${encodeURIComponent(data.pic)}` : "";
+      els.durationTag.textContent = formatDuration(data.duration);
+      els.videoTitle.textContent = data.title || data.bvid;
+      els.videoDesc.textContent = data.desc || "暂无简介";
+      els.openBiliBtn.href = `https://www.bilibili.com/video/${data.bvid}${data.current_page > 1 ? `?p=${data.current_page}` : ""}`;
+      els.downloadCoverBtn.href = data.pic ? buildProxyDownloadUrl(data.pic, `${fileBase}_cover.jpg`) : "#";
+
+      els.metaTags.innerHTML = "";
+      [
+        `BV: ${data.bvid}`,
+        data.owner && data.owner.name ? `UP主: ${data.owner.name}` : "",
+        data.pages.length > 1 ? `当前第 ${data.current_page} / ${data.pages.length} P` : "",
+      ].filter(Boolean).forEach((txt) => {
+        const tag = document.createElement("span");
+        tag.className = "meta-tag";
+        tag.textContent = txt;
+        els.metaTags.appendChild(tag);
+      });
+
+      // 分 P 渲染
+      if (data.pages && data.pages.length > 1) {
+        els.pagesBar.classList.add("show");
+        els.pagesList.innerHTML = "";
+        data.pages.forEach((p) => {
+          const chip = document.createElement("button");
+          chip.className = `page-chip ${p.page === data.current_page ? "active" : ""}`;
+          chip.textContent = `P${p.page} ${p.part}`;
+          chip.onclick = () => parseVideo(p.page);
+          els.pagesList.appendChild(chip);
+        });
+      } else {
+        els.pagesBar.classList.remove("show");
+      }
+
+      // 1. MP4 合并流
+      els.mp4List.innerHTML = "";
+      els.countMp4.textContent = String(data.mp4_streams.length);
+      if (data.mp4_streams.length === 0) {
+        els.mp4List.innerHTML = `<div class="empty-state">未获取到合并 MP4 流，请切换到「纯音频流」或「高清视频轨」下载。</div>`;
+      } else {
+        data.mp4_streams.forEach((m, idx) => {
+          const fname = `${fileBase}_${m.quality}p${idx > 0 ? `_${idx + 1}` : ""}.mp4`;
+          els.mp4List.appendChild(createStreamItem({
+            title: `${m.label}（音画合一）`,
+            pills: [{ text: "MP4 直出", cls: "pill-green" }],
+            sub: [formatSize(m.size), m.length ? `时长 ${formatDuration(m.length / 1000)}` : ""].filter(Boolean).join(" · ") || "单文件 MP4 流",
+            url: m.url,
+            filename: fname,
+          }));
+        });
+      }
+
+      // 2. 纯音频流
+      els.audioList.innerHTML = "";
+      els.countAudio.textContent = String(data.audio_streams.length);
+      if (data.audio_streams.length === 0) {
+        els.audioList.innerHTML = `<div class="empty-state">未获取到 DASH 音频流。</div>`;
+      } else {
+        data.audio_streams.forEach((a) => {
+          const ext = a.ext || "m4a";
+          const fname = `${fileBase}_audio_${a.id}.${ext}`;
+          els.audioList.appendChild(createStreamItem({
+            title: a.label,
+            pills: [
+              { text: ext.toUpperCase(), cls: "pill-pink" },
+              { text: formatBitrate(a.bandwidth), cls: "pill-blue" },
+            ],
+            sub: `编码: ${a.codecs || "未知"} · 类型: ${a.mime}`,
+            url: a.url,
+            filename: fname,
+          }));
+        });
+      }
+
+      // 3. DASH 视频轨
+      els.videoList.innerHTML = "";
+      els.countVideo.textContent = String(data.video_streams.length);
+      if (data.video_streams.length === 0) {
+        els.videoList.innerHTML = `<div class="empty-state">未获取到 DASH 视频流。</div>`;
+      } else {
+        data.video_streams.forEach((v) => {
+          const fname = `${fileBase}_video_${v.id}_${v.codecs.split(".")[0] || "dash"}.mp4`;
+          els.videoList.appendChild(createStreamItem({
+            title: v.label,
+            pills: [
+              { text: v.codec_label, cls: "pill-blue" },
+              { text: v.width && v.height ? `${v.width}×${v.height}` : "", cls: "pill-pink" },
+            ],
+            sub: [
+              v.fps ? `${v.fps} fps` : "",
+              formatBitrate(v.bandwidth),
+              v.codecs ? `编码 ${v.codecs}` : "",
+            ].filter(Boolean).join(" · "),
+            url: v.url,
+            filename: fname,
+          }));
+        });
+      }
+    }
+
+    async function parseVideo(pageOverride = null) {
+      const rawInput = els.input.value.trim();
+      if (!rawInput) {
+        showError("请先输入 BV 号或 B 站视频链接");
+        return;
+      }
+
+      showError("");
+      const base = getApiBase();
+      const sessdata = els.sessdataInput.value.trim();
+
+      els.parseBtn.disabled = true;
+      els.parseBtn.innerHTML = `<span class="spinner"></span>提取中...`;
+
+      try {
+        const resp = await fetch(`${base}/api/parse`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            input: rawInput,
+            page: pageOverride,
+            sessdata,
+          }),
+        });
+        const json = await resp.json();
+        if (!resp.ok || !json.ok) {
+          throw new Error(json.error || `请求失败（HTTP ${resp.status}）`);
+        }
+        els.serverBanner.classList.remove("show");
+        renderResult(json.data);
+        showToast("提取成功！");
+      } catch (err) {
+        if (err.name === "TypeError" && String(err.message).includes("fetch")) {
+          els.serverBanner.classList.add("show");
+          showError("无法连接到本地代理服务，请先运行 python server.py 或双击 start.bat。");
+        } else {
+          showError(err.message || "提取失败，请检查链接或网络");
+        }
+      } finally {
+        els.parseBtn.disabled = false;
+        els.parseBtn.textContent = "提取链接";
+      }
+    }
+
+    // 事件绑定
+    els.input.addEventListener("input", () => {
+      els.clearBtn.style.display = els.input.value ? "block" : "none";
+    });
+    els.input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") parseVideo();
+    });
+    els.clearBtn.addEventListener("click", () => {
+      els.input.value = "";
+      els.clearBtn.style.display = "none";
+      els.input.focus();
+    });
+    els.parseBtn.addEventListener("click", () => parseVideo());
+
+    els.advancedToggle.addEventListener("click", () => {
+      const opened = els.advancedPanel.classList.toggle("open");
+      els.advancedToggle.textContent = opened
+        ? "高级选项（画质 Cookie / 接口地址）▴"
+        : "高级选项（画质 Cookie / 接口地址）▾";
+    });
+
+    els.sessdataInput.addEventListener("change", () => {
+      localStorage.setItem("bili_sessdata", els.sessdataInput.value.trim());
+    });
+    els.apiBaseInput.addEventListener("change", () => {
+      localStorage.setItem("bili_api_base", els.apiBaseInput.value.trim());
+      checkHealth();
+    });
+
+    els.copyFfmpegBtn.addEventListener("click", () => {
+      if (!currentData) return;
+      const v = currentData.video_streams[0];
+      const a = currentData.audio_streams[0];
+      if (!v || !a) {
+        showToast("当前视频没有可用的 DASH 音视频轨");
+        return;
+      }
+      const outName = `${safeFileBase(currentData.title, currentData.bvid, currentData.current_page)}_merged.mp4`;
+      const cmd = `ffmpeg -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${v.url}" -headers "Referer: https://www.bilibili.com/\\r\\nUser-Agent: Mozilla/5.0\\r\\n" -i "${a.url}" -c copy "${outName}"`;
+      copyText(cmd, "FFmpeg 合并下载命令已复制");
+    });
+
+    // Tab 切换
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-pane").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+      });
+    });
+
+    checkHealth();
+  </script>
+</body>
+</html>
