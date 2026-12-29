@@ -229,49 +229,64 @@ def parse_bilibili(raw_input: str, page_override=None, sessdata: str = "") -> di
     except Exception:
         dash_data = {}
 
-    # 2. 并发获取多清晰度 MP4 合并流（带声音单文件直链：1080P / 720P / 480P / 360P）
-    mp4_queries = [
-        {"fnval": 1, "qn": 80},
-        {"fnval": 1, "qn": 64, "platform": "html5", "high_quality": 1},
-        {"fnval": 1, "qn": 64},
-        {"fnval": 1, "qn": 32, "platform": "html5"},
-        {"fnval": 1, "qn": 32},
-        {"fnval": 1, "qn": 16, "platform": "html5"},
-        {"fnval": 1, "qn": 16},
-    ]
-
-    def _fetch_mp4_one(extra_params):
-        try:
-            return fetch_playurl(bvid, cid, extra_params, sessdata=sessdata)
-        except Exception:
-            return None
+    # 2. 智能获取多清晰度 MP4 合并流（先探一次最高可用清晰度，再按需并发拉取更低清晰度，大幅提速）
+    def _extract_durl_items(d_data):
+        qn = d_data.get("quality", 0)
+        durls = d_data.get("durl") or []
+        if not qn or not durls:
+            return 0, []
+        q_label = QUALITY_MAP.get(qn, f"清晰度 {qn}")
+        items = []
+        for idx, item in enumerate(durls):
+            u = item.get("url")
+            if not u:
+                continue
+            items.append({
+                "quality": qn,
+                "label": q_label,
+                "size": item.get("size", 0),
+                "length": item.get("length", 0),
+                "url": u,
+                "backup_urls": item.get("backup_url") or [],
+                "part_index": idx + 1,
+            })
+        return qn, items
 
     mp4_by_quality = {}
-    with ThreadPoolExecutor(max_workers=len(mp4_queries)) as pool:
-        for d_data in pool.map(_fetch_mp4_one, mp4_queries):
-            if not d_data:
-                continue
-            qn = d_data.get("quality", 0)
-            durls = d_data.get("durl") or []
-            if not qn or not durls or qn in mp4_by_quality:
-                continue
-            q_label = QUALITY_MAP.get(qn, f"清晰度 {qn}")
-            items = []
-            for idx, item in enumerate(durls):
-                u = item.get("url")
-                if not u:
-                    continue
-                items.append({
-                    "quality": qn,
-                    "label": q_label,
-                    "size": item.get("size", 0),
-                    "length": item.get("length", 0),
-                    "url": u,
-                    "backup_urls": item.get("backup_url") or [],
-                    "part_index": idx + 1,
-                })
-            if items:
-                mp4_by_quality[qn] = items
+    first_mp4 = None
+    try:
+        first_mp4 = fetch_playurl(
+            bvid, cid,
+            {"fnval": 1, "qn": 80, "platform": "html5", "high_quality": 1},
+            sessdata=sessdata,
+        )
+    except Exception:
+        try:
+            first_mp4 = fetch_playurl(bvid, cid, {"fnval": 1, "qn": 80}, sessdata=sessdata)
+        except Exception:
+            first_mp4 = None
+
+    if first_mp4:
+        top_qn, top_items = _extract_durl_items(first_mp4)
+        if top_qn and top_items:
+            mp4_by_quality[top_qn] = top_items
+
+        # 仅在最高可用清晰度高于 360P 时，并发拉取其余较低清晰度（64 / 32 / 16）
+        lower_qns = [q for q in (64, 32, 16) if q < top_qn and q not in mp4_by_quality]
+        if lower_qns:
+            def _fetch_lower(q):
+                try:
+                    return fetch_playurl(bvid, cid, {"fnval": 1, "qn": q}, sessdata=sessdata)
+                except Exception:
+                    return None
+
+            with ThreadPoolExecutor(max_workers=len(lower_qns)) as pool:
+                for d_data in pool.map(_fetch_lower, lower_qns):
+                    if not d_data:
+                        continue
+                    qn, items = _extract_durl_items(d_data)
+                    if qn and items and qn not in mp4_by_quality:
+                        mp4_by_quality[qn] = items
 
     mp4_list = []
     for qn in sorted(mp4_by_quality.keys(), reverse=True):
@@ -349,7 +364,7 @@ def parse_bilibili(raw_input: str, page_override=None, sessdata: str = "") -> di
         "cid": cid,
         "title": info.get("title", ""),
         "desc": info.get("desc", ""),
-        "pic": info.get("pic", ""),
+        "pic": (info.get("pic") or "").replace("http://", "https://", 1),
         "duration": current_part.get("duration") or info.get("duration", 0),
         "owner": {
             "name": (info.get("owner") or {}).get("name", ""),
